@@ -221,3 +221,41 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# === Dobra ===
+# Modelos de IA (baixados via script, grandes demais pro git)
+models/*
+!models/.gitkeep
+
+# Clipes de referência (vídeos 4K brutos, pesados)
+clips_bruto/*
+!clips_bruto/.gitkeep
+
+# Saídas geradas pelo pipeline
+outputs/*
+!outputs/.gitkeep
+
+# Formatos de vídeo e pesos
+*.mp4
+*.mkv
+*.mov
+*.avi
+*.webm
+*.onnx
+*.engine
+*.pth
+*.pt
+*.safetensors
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# IDE
+.vscode/
+.idea/
+
+# Ambientes virtuais locais
+.venv/
+venv/
