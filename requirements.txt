@@ -1,0 +1,34 @@
+# ===== Dobra - requirements.txt =====
+# Python 3.12 + CUDA 12.x + RTX 5060 (16GB VRAM)
+# PyTorch é instalado separadamente pelo setup_windows.ps1
+# para garantir a wheel CUDA correta (não via PyPI padrão)
+
+# Core
+numpy>=1.26,<2.2
+Pillow>=10.0
+tqdm>=4.66
+
+# Vídeo - decoding/encoding com aceleração GPU
+av>=12.0
+ffmpeg-python>=0.2.0
+opencv-python>=4.10
+
+# Super-resolution - carregamento de modelos SR em PyTorch puro
+spandrel>=0.3.4
+spandrel-extra-arches>=0.2
+
+# ONNX Runtime GPU - fallback de inferência
+onnx>=1.17
+onnxruntime-gpu>=1.19
+
+# UI
+streamlit>=1.39
+plotly>=5.24
+
+# Métricas de qualidade
+scikit-image>=0.24
+
+# Utilidades
+python-dotenv>=1.0
+rich>=13.9
+click>=8.1
