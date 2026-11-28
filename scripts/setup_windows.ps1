@@ -1,7 +1,7 @@
 # ==============================================================================
 # Dobra - setup_windows.ps1
-# Setup automatizado para Windows + NVIDIA RTX
-# Cria venv, instala PyTorch com CUDA, instala deps, baixa modelos e valida GPU.
+# Setup automatizado para Windows + NVIDIA RTX (inclui serie 50 / Blackwell)
+# Cria venv, instala PyTorch com CUDA 12.8, deps, baixa modelos e valida GPU.
 # ==============================================================================
 
 $ErrorActionPreference = "Stop"
@@ -54,9 +54,15 @@ Write-Header "Etapa 3/7 - Atualizando pip"
 python -m pip install --upgrade pip setuptools wheel
 Write-Ok "pip atualizado"
 
-# --- 4. PyTorch com CUDA 12.1 ---
-Write-Header "Etapa 4/7 - Instalando PyTorch com CUDA 12.1 (~2.5 GB, aguarde)"
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121
+# --- 4. PyTorch com CUDA 12.8 (suporta Blackwell / RTX serie 50) ---
+Write-Header "Etapa 4/7 - Instalando PyTorch com CUDA 12.8 (~2.5 GB, aguarde)"
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+if ($LASTEXITCODE -ne 0) {
+    Write-Host ""
+    Write-Host "Stable cu128 indisponivel - tentando nightly..." -ForegroundColor Yellow
+    pip install --pre torch torchvision --index-url https://download.pytorch.org/whl/nightly/cu128
+    if ($LASTEXITCODE -ne 0) { Write-Fail "Falha ao instalar PyTorch"; exit 1 }
+}
 Write-Ok "PyTorch instalado"
 
 # --- 5. Requirements ---
@@ -67,26 +73,12 @@ Write-Ok "Dependencias instaladas"
 # --- 6. Modelos ---
 Write-Header "Etapa 6/7 - Baixando modelos de super-resolution"
 python scripts/download_models.py
-Write-Ok "Modelos prontos"
+if ($LASTEXITCODE -ne 0) { Write-Fail "Falha ao baixar/verificar modelos"; exit 1 }
+Write-Ok "Modelos prontos e integridade verificada"
 
 # --- 7. Validacao ---
 Write-Header "Etapa 7/7 - Validando CUDA no PyTorch"
-$pyValidate = @"
-import torch
-print('PyTorch:', torch.__version__)
-print('CUDA disponivel:', torch.cuda.is_available())
-if torch.cuda.is_available():
-    print('CUDA versao:', torch.version.cuda)
-    print('GPU:', torch.cuda.get_device_name(0))
-    vram = torch.cuda.get_device_properties(0).total_memory / 1e9
-    print(f'VRAM: {vram:.1f} GB')
-    x = torch.randn(1, 3, 1080, 1920, device='cuda')
-    print('Tensor 1080p na GPU:', tuple(x.shape))
-    print('>>> Setup validado com sucesso <<<')
-else:
-    raise SystemExit('CUDA nao disponivel')
-"@
-python -c $pyValidate
+python scripts/validate_cuda.py
 if ($LASTEXITCODE -ne 0) { Write-Fail "Validacao CUDA falhou"; exit 1 }
 
 # --- Final ---
@@ -96,4 +88,6 @@ Write-Host "Proximos passos:" -ForegroundColor Green
 Write-Host "  1. Ative o venv:  " -NoNewline; Write-Host ".\.venv\Scripts\Activate.ps1" -ForegroundColor Cyan
 Write-Host "  2. Copie o .env:  " -NoNewline; Write-Host "Copy-Item .env.example .env" -ForegroundColor Cyan
 Write-Host "  3. Rode a UI:     " -NoNewline; Write-Host "streamlit run app.py" -ForegroundColor Cyan
+Write-Host ""
+Write-Host "A UI roda em http://localhost:8501 (NAO em 0.0.0.0 - evitar exposicao na rede)." -ForegroundColor DarkGray
 Write-Host ""

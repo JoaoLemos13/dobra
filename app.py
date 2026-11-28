@@ -3,8 +3,9 @@ Dobra - UI em Streamlit.
 Interface com 3 abas: Comprimir, Reproduzir (upscale IA), Benchmark.
 Rode com: streamlit run app.py
 """
-from pathlib import Path
+from pathlib import Path, PurePath
 import os
+import re
 import tempfile
 import time
 
@@ -32,6 +33,41 @@ CLIPS_DIR = ensure_dir(Path(os.getenv("DOBRA_CLIPS_DIR", "./clips_bruto")))
 OUTPUT_DIR = ensure_dir(Path(os.getenv("DOBRA_OUTPUT_DIR", "./outputs")))
 RESULTS_DIR = ensure_dir(Path(os.getenv("DOBRA_RESULTS_DIR", "./results")))
 
+# Extensoes aceitas (whitelist). Qualquer outra e rejeitada.
+_ALLOWED_EXTS = {".mp4", ".mov", ".mkv", ".webm"}
+
+
+def _safe_filename(raw_name: str, fallback: str = "upload.mp4") -> str:
+    """
+    Sanitiza um nome de arquivo vindo do usuario (file_uploader).
+    - Remove qualquer componente de path (previne path traversal).
+    - Mantem apenas [A-Za-z0-9._- ].
+    - Valida extensao contra whitelist.
+    - Fallback seguro se o nome ficar vazio ou com extensao invalida.
+    """
+    base = PurePath(raw_name).name  # drop diretorios
+    base = re.sub(r"[^A-Za-z0-9._\- ]", "_", base).strip()
+    if not base:
+        return fallback
+    ext = PurePath(base).suffix.lower()
+    if ext not in _ALLOWED_EXTS:
+        return fallback
+    return base
+
+
+def _display_path(p: Path, base: Path) -> str:
+    """
+    Converte um Path para exibicao curta na UI.
+    Normaliza ambos para absoluto antes do relative_to para evitar
+    ValueError quando um e relativo e o outro absoluto.
+    Se mesmo assim nao for subpath, retorna o caminho absoluto.
+    """
+    try:
+        return str(p.resolve().relative_to(base.resolve()))
+    except ValueError:
+        return str(p.resolve())
+
+
 tab_compress, tab_play, tab_bench = st.tabs(
     ["📦 Comprimir", "▶️ Reproduzir (upscale IA)", "📊 Benchmark"]
 )
@@ -51,17 +87,26 @@ with tab_compress:
     )
 
     col1, col2, col3, col4 = st.columns(4)
-    codec = col1.selectbox("Codec", ["av1", "h265", "h264"], index=0)
+    # h265 e o default pela compatibilidade universal (iOS/macOS/Android nativo;
+    # Windows via extensao gratuita; Safari/Chrome nativo). AV1 fica como opcao
+    # para quem quer maxima compressao e aceita menor compatibilidade.
+    codec = col1.selectbox(
+        "Codec",
+        ["h265", "av1", "h264"],
+        index=0,
+        help="H.265: universal (recomendado). AV1: menor arquivo, menos compativel. H.264: legado."
+    )
     target_h = col2.selectbox("Altura alvo", [720, 1080, 1440], index=1)
     crf = col3.slider("CRF (menor = melhor)", 18, 32, 28)
-    use_gpu = col4.checkbox("NVENC (GPU)", value=False,
-                            help="Mais rapido, qualidade um pouco menor")
+    use_gpu = col4.checkbox("NVENC (GPU)", value=True,
+                            help="Encode acelerado por GPU - recomendado. Desmarque para CPU.")
 
     if uploaded and st.button("Comprimir", type="primary"):
-        tmp_in = Path(tempfile.gettempdir()) / uploaded.name
+        safe_name = _safe_filename(uploaded.name)
+        tmp_in = Path(tempfile.gettempdir()) / safe_name
         tmp_in.write_bytes(uploaded.getbuffer())
 
-        out_name = f"{tmp_in.stem}_{target_h}p_{codec}.mp4"
+        out_name = f"{PurePath(safe_name).stem}_{target_h}p_{codec}.mp4"
         out_path = OUTPUT_DIR / out_name
 
         with st.spinner(f"Comprimindo com {codec} em {target_h}p..."):
@@ -84,9 +129,11 @@ with tab_play:
     if not candidates:
         st.info("Nenhum video em `outputs/` ou `clips_bruto/`. Comprima um na aba anterior.")
     else:
-        rel_paths = [str(c.relative_to(Path.cwd())) for c in candidates]
-        choice = st.selectbox("Escolha o video", rel_paths)
-        info = probe_video(Path(choice))
+        cwd = Path.cwd()
+        # Mapa display_label -> caminho real, para recuperar o Path exato apos selecao
+        label_to_path = {_display_path(c, cwd): c for c in candidates}
+        choice = st.selectbox("Escolha o video", list(label_to_path.keys()))
+        info = probe_video(label_to_path[choice])
 
         c1, c2, c3 = st.columns(3)
         c1.metric("Armazenado em", info.resolution)
@@ -105,7 +152,7 @@ with tab_play:
             placeholder = st.empty()
             fps_box = st.empty()
             try:
-                with LiveUpscalePlayer(Path(choice)) as player:
+                with LiveUpscalePlayer(label_to_path[choice]) as player:
                     frame_count = 0
                     t0 = time.perf_counter()
                     for lr, hr, ms in player.frames():
@@ -156,14 +203,16 @@ with tab_bench:
     if not ref_options:
         st.warning("Coloque videos 4K em `clips_bruto/` para rodar o benchmark.")
     else:
+        cwd = Path.cwd()
+        bench_label_to_path = {_display_path(c, cwd): c for c in ref_options}
         original_choice = st.selectbox(
             "Video de referencia",
-            [str(c.relative_to(Path.cwd())) for c in ref_options],
+            list(bench_label_to_path.keys()),
         )
         if st.button("Rodar benchmark", type="primary"):
             from dobra.benchmark import run_benchmark
             with st.spinner("Rodando pipelines (demora alguns minutos)..."):
-                results = run_benchmark(Path(original_choice), RESULTS_DIR)
+                results = run_benchmark(bench_label_to_path[original_choice], RESULTS_DIR)
 
             import pandas as pd
             df = pd.DataFrame(results)

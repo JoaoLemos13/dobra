@@ -25,12 +25,18 @@ def get_upscaler(model_name: str = "RealESRGAN_x4plus", device: str = "cuda"):
     """
     Carrega o modelo SR dos pesos em ./models/. Faz cache em memoria
     para nao recarregar entre chamadas.
+
+    Notas:
+    - spandrel.ImageModelDescriptor expoe `.model` como read-only, entao
+      aplicamos `.to()`, `.half()` e `.eval()` no proprio descriptor
+      (ele delega internamente para o nn.Module subjacente).
+    - O descriptor e callable: `model(tensor)` ja chama a inferencia.
     """
     key = f"{model_name}_{device}"
     if key in _MODEL_CACHE:
         return _MODEL_CACHE[key]
 
-    # spandrel detecta a arquitetura a partir do peso e devolve um modelo PyTorch
+    # spandrel detecta a arquitetura pelo peso e devolve um descriptor
     from spandrel import ModelLoader
 
     models_dir = Path(os.getenv("DOBRA_MODELS_DIR", "./models"))
@@ -45,12 +51,13 @@ def get_upscaler(model_name: str = "RealESRGAN_x4plus", device: str = "cuda"):
     model = ModelLoader().load_from_file(str(model_path))
     model = model.eval().to(device)
 
-    # torch.compile ganha 1.3-2x em inferencia a partir da 2a chamada
-    try:
-        if hasattr(model, "model"):
-            model.model = torch.compile(model.model, mode="reduce-overhead")
-    except Exception as e:
-        console.print(f"[yellow]Aviso[/yellow] torch.compile falhou: {e}")
+    # FP16 na GPU para ~2x de ganho (RTX usa Tensor Cores em half precision)
+    if device == "cuda":
+        try:
+            model = model.half()
+            console.print("[dim]  FP16 ativo (Tensor Cores)[/dim]")
+        except Exception as e:
+            console.print(f"[yellow]Aviso[/yellow] half() nao disponivel, seguindo em FP32: {e}")
 
     _MODEL_CACHE[key] = model
     return model
@@ -67,15 +74,12 @@ def upscale_frame(frame_bgr: np.ndarray, model, device: str = "cuda") -> np.ndar
     tensor = torch.from_numpy(rgb).permute(2, 0, 1).float() / 255.0
     tensor = tensor.unsqueeze(0).to(device)
 
+    # Casa o dtype do tensor com o dtype do modelo (FP16 na GPU, FP32 na CPU)
     if device == "cuda":
         tensor = tensor.half()
-        # Converte modelo pra FP16 uma unica vez; cache da ref
-        if not getattr(model, "_dobra_half", False):
-            model.model = model.model.half() if hasattr(model, "model") else model.half()
-            model._dobra_half = True
 
-    # spandrel modelos sao chamaveis diretamente
-    output = model(tensor) if callable(model) else model.model(tensor)
+    # spandrel descriptor e callable: model(tensor) == forward
+    output = model(tensor)
     output = output.clamp(0, 1).squeeze(0).permute(1, 2, 0).float().cpu().numpy()
 
     # [0,1] -> uint8, RGB -> BGR

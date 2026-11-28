@@ -16,12 +16,15 @@ from dobra.utils import probe_video, ensure_dir, Timer, format_size
 console = Console()
 
 
-# Mapeia cada codec logico aos encoders FFmpeg (CPU e GPU)
+# Mapeia cada codec logico aos encoders FFmpeg (CPU e GPU).
+# Builds comuns do FFmpeg no Windows (gyan.dev essentials) trazem
+# libaom-av1 (encoder de referencia) mas nao libsvtav1. Usamos libaom-av1
+# como padrao de CPU para AV1 e cairmos no NVENC quando disponivel.
 CODEC_PRESETS = {
     "av1": {
-        "cpu_encoder": "libsvtav1",
-        "gpu_encoder": "av1_nvenc",  # Requer RTX serie 40+
-        "pix_fmt": "yuv420p10le",
+        "cpu_encoder": "libaom-av1",   # funciona na build gyan.dev essentials
+        "gpu_encoder": "av1_nvenc",    # RTX serie 40+ ou Blackwell (RTX 50)
+        "pix_fmt": "yuv420p",          # 8-bit; libaom tambem aceita 10-bit
     },
     "h265": {
         "cpu_encoder": "libx265",
@@ -34,6 +37,54 @@ CODEC_PRESETS = {
         "pix_fmt": "yuv420p",
     },
 }
+
+
+def _detect_available_encoders() -> set[str]:
+    """
+    Pergunta ao FFmpeg quais encoders ele tem. Cache o resultado.
+    Serve para escolher dinamicamente o encoder certo e dar erro claro
+    quando o usuario pede um que a build nao suporta.
+    """
+    import subprocess as _sp
+    out = _sp.run(["ffmpeg", "-hide_banner", "-encoders"],
+                  capture_output=True, text=True, check=False).stdout
+    names = set()
+    for line in out.splitlines():
+        parts = line.strip().split()
+        if len(parts) >= 2 and parts[0][:1] in {"V", "A", "S"}:
+            names.add(parts[1])
+    return names
+
+
+_AVAILABLE_ENCODERS: set[str] | None = None
+
+
+def _pick_encoder(codec: str, prefer_gpu: bool) -> tuple[str, str]:
+    """Retorna (encoder_name, 'gpu'|'cpu'). Levanta ValueError se nenhum disponivel."""
+    global _AVAILABLE_ENCODERS
+    if _AVAILABLE_ENCODERS is None:
+        _AVAILABLE_ENCODERS = _detect_available_encoders()
+    cfg = CODEC_PRESETS[codec]
+
+    order = []
+    if prefer_gpu:
+        order = [(cfg["gpu_encoder"], "gpu"), (cfg["cpu_encoder"], "cpu")]
+    else:
+        order = [(cfg["cpu_encoder"], "cpu"), (cfg["gpu_encoder"], "gpu")]
+
+    # Fallback adicional para AV1 em CPU: se libaom-av1 ausente, tenta libsvtav1
+    if codec == "av1":
+        order.append(("libsvtav1", "cpu"))
+
+    for enc, kind in order:
+        if enc in _AVAILABLE_ENCODERS:
+            return enc, kind
+
+    raise ValueError(
+        f"Nenhum encoder disponivel para codec '{codec}'. "
+        f"Tentados: {[e for e, _ in order]}. "
+        f"Reinstale o FFmpeg (build gyan.dev full tem mais encoders)."
+    )
 
 
 def compress_video(
@@ -58,7 +109,7 @@ def compress_video(
 
     info_before = probe_video(input_path)
     cfg = CODEC_PRESETS[codec]
-    encoder = cfg["gpu_encoder"] if use_gpu else cfg["cpu_encoder"]
+    encoder, enc_kind = _pick_encoder(codec, prefer_gpu=use_gpu)
 
     # scale=-2:ALTURA mantem proporcao garantindo largura par
     vf_scale = f"scale=-2:{target_height}:flags=lanczos"
@@ -72,11 +123,21 @@ def compress_video(
         "-pix_fmt", cfg["pix_fmt"],
     ]
 
-    if use_gpu:
+    if enc_kind == "gpu":
         # NVENC usa CQ em vez de CRF
         cmd += ["-cq", str(crf), "-preset", "p5"]
+    elif encoder == "libaom-av1":
+        # libaom exige -b:v 0 para CRF puro (senao vira "target bitrate")
+        cmd += ["-crf", str(crf), "-b:v", "0", "-cpu-used", "4"]
     else:
         cmd += ["-crf", str(crf), "-preset", preset]
+
+    # Compatibilidade MP4 com players nativos (Media Player, Quicktime):
+    # - faststart: moove o moov atom pro inicio do arquivo
+    # - yuv420p para AV1: alguns players nao reproduzem 10-bit
+    if encoder in {"libaom-av1", "av1_nvenc"}:
+        cmd += ["-pix_fmt", "yuv420p"]  # forca 8-bit mesmo que o preset peca 10-bit
+    cmd += ["-movflags", "+faststart"]
 
     cmd += [
         "-c:a", "aac", "-b:a", "128k",
@@ -84,7 +145,10 @@ def compress_video(
     ]
 
     console.print(f"[cyan]Encoding[/cyan] {input_path.name}")
-    console.print(f"  [dim]codec:[/dim] {codec} | [dim]altura:[/dim] {target_height}p | [dim]crf:[/dim] {crf}")
+    console.print(
+        f"  [dim]codec:[/dim] {codec} | [dim]encoder:[/dim] {encoder} ({enc_kind}) | "
+        f"[dim]altura:[/dim] {target_height}p | [dim]crf:[/dim] {crf}"
+    )
 
     with Timer("encode") as t:
         subprocess.run(cmd, check=True)
