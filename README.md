@@ -2,6 +2,8 @@
 
 **Guarde dobrado. Assista aberto.**
 
+🌐 **Site do projeto**: [dobra-landing.onrender.com](https://dobra-landing.onrender.com)
+
 Compressão de vídeo com reconstrução por IA na hora da reprodução. Você armazena em 1080p, assiste em qualidade perto do original. A ideia é mais ou menos essa.
 
 Projeto solo que inscrevi no **Hack Brasil 2026** (trilha Cultura & Economia Criativa). Ainda em MVP — tem umas asperezas que marquei no roadmap.

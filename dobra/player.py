@@ -45,17 +45,19 @@ class LiveUpscalePlayer:
         """
         Itera em (frame_low_res, frame_high_res, latencia_em_ms).
 
-        skip=0  -> processa todo frame (lento, mas completo)
-        skip=N  -> decoda N frames sem upscale, processa o proximo
-                   (cv2.grab() avanca sem decodificar - instantaneo)
+        skip=0  -> processa todo frame
+        skip=N  -> le e descarta N frames, processa o proximo
 
-        Isso permite previews rapidos: o upscale IA (caro) so roda nos
-        frames que serao realmente exibidos.
+        Nota: originalmente usava cv2.grab() para pular sem decodificar,
+        mas isso causa 'Invalid NAL unit size' em arquivos HEVC/H.265
+        porque os B-frames nao podem ser decodados isoladamente. Usar
+        read() completo e mais lento, porem estavel em qualquer codec.
         """
         while True:
-            # Pula frames sem decodificar - grab() nao faz decode, so avanca
+            # Pula frames fazendo decode completo (seguro para HEVC/H.265)
             for _ in range(skip):
-                if not self._cap.grab():
+                ok, _ = self._cap.read()
+                if not ok:
                     return
 
             ok, frame = self._cap.read()

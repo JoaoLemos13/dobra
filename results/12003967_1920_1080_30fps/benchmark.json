@@ -1,0 +1,33 @@
+[
+  {
+    "name": "Original (H.264)",
+    "size_mb": 6.6618757247924805,
+    "resolution": "1920x1080",
+    "vmaf_mean": 100.0,
+    "psnr_db": Infinity,
+    "ssim": 1.0,
+    "notes": "Baseline"
+  },
+  {
+    "name": "H265 (mesma resolucao)",
+    "size_mb": 2.1901559829711914,
+    "resolution": "1920x1080",
+    "vmaf_mean": 94.68,
+    "vmaf_min": 94.68,
+    "vmaf_max": 94.68,
+    "psnr_db": 46.860904,
+    "ssim": 0.989,
+    "notes": "encode: 1.0s (GPU)"
+  },
+  {
+    "name": "Dobra (1080p H265 + upscale)",
+    "size_mb": 2.1901559829711914,
+    "resolution": "1920x1080 -> 1920x1080",
+    "vmaf_mean": 93.32,
+    "vmaf_min": 93.32,
+    "vmaf_max": 93.32,
+    "psnr_db": 46.185127,
+    "ssim": 0.98807,
+    "notes": "encode: 1.1s (GPU)"
+  }
+]
