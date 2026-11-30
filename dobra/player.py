@@ -23,7 +23,7 @@ class LiveUpscalePlayer:
     def __init__(
         self,
         video_path: Path,
-        model_name: str = "RealESRGAN_x4plus",
+        model_name: str = "RealESRGAN_x2plus",
         device: str = "cuda",
     ):
         self.video_path = Path(video_path)
@@ -41,12 +41,27 @@ class LiveUpscalePlayer:
 
         self.last_ms_per_frame = 0.0
 
-    def frames(self) -> Iterator[Tuple[np.ndarray, np.ndarray, float]]:
-        """Itera em (frame_low_res, frame_high_res, latencia_em_ms)."""
+    def frames(self, skip: int = 0) -> Iterator[Tuple[np.ndarray, np.ndarray, float]]:
+        """
+        Itera em (frame_low_res, frame_high_res, latencia_em_ms).
+
+        skip=0  -> processa todo frame (lento, mas completo)
+        skip=N  -> decoda N frames sem upscale, processa o proximo
+                   (cv2.grab() avanca sem decodificar - instantaneo)
+
+        Isso permite previews rapidos: o upscale IA (caro) so roda nos
+        frames que serao realmente exibidos.
+        """
         while True:
+            # Pula frames sem decodificar - grab() nao faz decode, so avanca
+            for _ in range(skip):
+                if not self._cap.grab():
+                    return
+
             ok, frame = self._cap.read()
             if not ok:
-                break
+                return
+
             t0 = time.perf_counter()
             hr = upscale_frame(frame, self.model, self.device)
             ms = (time.perf_counter() - t0) * 1000

@@ -19,13 +19,21 @@ import urllib.request
 
 
 MODELS = {
+    # Modelo x2: ideal para Dobra (1080p armazenado -> 4K na reproducao).
+    # 2x em cada dimensao = 4K real (3840x2160). ~4x mais rapido que o x4,
+    # que superdimensionaria para 8K.
+    "RealESRGAN_x2plus.pth": {
+        "url": "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.1/RealESRGAN_x2plus.pth",
+        "size_mb": 64,
+        "sha256": "",  # trava apos primeira execucao
+        "description": "Real-ESRGAN x2 - MVP principal (1080p -> 4K)",
+    },
+    # Modelo x4: mantido para uso avancado (360p/720p -> 4K)
     "RealESRGAN_x4plus.pth": {
         "url": "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.0/RealESRGAN_x4plus.pth",
         "size_mb": 64,
-        # Hash a confirmar na primeira execucao. Se vazio, o script imprime
-        # o hash observado para o usuario validar externamente antes de travar.
         "sha256": "",
-        "description": "Real-ESRGAN x4 (imagem) - SR principal do MVP",
+        "description": "Real-ESRGAN x4 - opcional, para 720p -> 2880x1620",
     },
     # Pos-MVP: RealBasicVSR (video-nativo, coerencia temporal)
     # Pesos: https://github.com/ckkelvinchan/RealBasicVSR
